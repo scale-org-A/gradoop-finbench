@@ -1,0 +1,85 @@
+services:
+  # HDFS Namenode Service
+  hdfs-namenode:
+    image: apache/hadoop:2.10.2
+    container_name: hdfs-namenode
+    hostname: namenode
+    user: root
+    environment:
+      - HADOOP_HOME=/opt/hadoop
+    volumes:
+      - ./hadoop_config:/opt/hadoop/etc/hadoop
+      - ./start-hdfs.sh:/start-hdfs.sh
+      - ./finbench_datasets:/finbench_datasets
+    ports:
+      - "9870:9870" # web ui
+      - "9000:9000" # metadata protocol - ipc
+    command: [ "/bin/bash", "/start-hdfs.sh" ]
+    networks:
+      - flink-network
+  # HDFS Datanode Service
+  hdfs-datanode:
+    image: apache/hadoop:2.10.2
+    container_name: hdfs-datanode
+    hostname: localhost
+    user: root
+    environment:
+      - HADOOP_HOME=/opt/hadoop
+    volumes:
+      - ./hadoop_config:/opt/hadoop/etc/hadoop
+      - ./init-datanode.sh:/init-datanode.sh
+    depends_on:
+      - hdfs-namenode    
+    ports:
+      - "9864:9864" # web ui
+    command: [ "/bin/bash", "/init-datanode.sh" ]
+    networks:
+      - flink-network
+
+  # Flink Job Manager Service
+  jobmanager:
+    build: ./flink
+    container_name: flink-jobmanager
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: jobmanager
+        akka.ask.timeout: 5 min
+        heartbeat.timeout: 30 min
+    command: jobmanager
+    ports:
+      - "8081:8081" # web ui
+      - "6123:6123" # jobmanager rpc port
+    depends_on:
+      - hdfs-namenode
+    networks:
+      - flink-network
+
+  taskmanager:
+    build: ./flink
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        akka.ask.timeout: 5 min
+        heartbeat.timeout: 30 min
+    command: taskmanager
+    deploy:
+      replicas: 4
+      #resources:
+        #limits:
+          #cpus: '2.5'
+          #memory: '4g'
+    depends_on:
+      - jobmanager
+      - hdfs-namenode
+    networks:
+      - flink-network
+
+volumes:
+  namenode-data:
+  datanode-data:
+
+networks:
+  flink-network:
